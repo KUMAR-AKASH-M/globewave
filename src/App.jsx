@@ -11,7 +11,8 @@ function parseM3u(text){
   const out=[];let meta=null
   for(const line of text.split('\n')){
     if(line.startsWith('#EXTINF')){const name=line.split(',').slice(1).join(',').trim();const logo=(line.match(/tvg-logo="([^"]*)"/)||[])[1]||'';meta={name,logo}}
-    else if(line.startsWith('http')&&meta){out.push({...meta,url:line.trim()});meta=null}
+    else if(line.startsWith('https://')&&meta){out.push({...meta,url:line.trim()});meta=null}
+    else if(line.startsWith('http://')){meta=null}
   }
   return out
 }
@@ -116,16 +117,16 @@ export default function App(){
         const r=await fetch(`https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/${country.toUpperCase()}?hidebroken=true&order=votes&reverse=true&limit=200`)
         if(!r.ok)throw new Error('Radio directory request failed ('+r.status+')')
         const d=await r.json()
-        setItems(d.filter(s=>s.url_resolved).map(s=>({id:'ra-'+s.stationuuid,name:s.name.trim(),logo:s.favicon,url:s.url_resolved,kind:'radio',sub:[s.tags?.split(',')[0],s.bitrate?s.bitrate+' kbps':''].filter(Boolean).join(' · ')})))
+        setItems(d.filter(s=>s.url_resolved?.startsWith('https://')).map(s=>({id:'ra-'+s.stationuuid,name:s.name.trim(),logo:s.favicon,url:s.url_resolved,kind:'radio',sub:[s.tags?.split(',')[0],s.bitrate?s.bitrate+' kbps':''].filter(Boolean).join(' · ')})))
       }
     }catch(e){setLoadErr(e.message+'. Check your connection and try again.');setItems([])}
     setLoading(false)
   },[mode,country,cat])
   useEffect(()=>{load()},[load])
 
+  useEffect(()=>{setPlayErr('')},[now])
   useEffect(()=>{
-    setPlayErr('')
-    if(!now)return
+    if(!now||playErr)return
     if(now.kind==='radio'){const a=audioRef.current;if(a){a.src=now.url;a.play().catch(()=>setPlayErr('This station refused to play. It may be offline or region-locked.'))}return}
     const v=videoRef.current;if(!v)return
     let hls
@@ -134,7 +135,7 @@ export default function App(){
     else if(Hls.isSupported()){hls=new Hls();hls.loadSource(now.url);hls.attachMedia(v);hls.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{}));hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)fail()})}
     else fail()
     return()=>{hls&&hls.destroy()}
-  },[now])
+  },[now,playErr])
 
   const filtered=useMemo(()=>{
     const base=showFavs?favs:items
