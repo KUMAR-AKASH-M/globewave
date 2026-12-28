@@ -68,24 +68,25 @@ function Oscilloscope({playing}){
   const ref=useRef()
   useEffect(()=>{
     const cv=ref.current,ctx=cv.getContext('2d');let raf,t=0
-    const draw=()=>{t+=playing?0.06:0.008
+    const draw=()=>{t+=playing?0.06:0
       const w=cv.width=cv.offsetWidth*2,h=cv.height=cv.offsetHeight*2
       ctx.clearRect(0,0,w,h);ctx.strokeStyle='rgba(198,255,46,.25)';ctx.lineWidth=1
       for(let x=0;x<w;x+=w/12){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}
       ctx.beginPath();ctx.strokeStyle='#c6ff2e';ctx.lineWidth=3
-      for(let x=0;x<=w;x+=4){const y=h/2+Math.sin(x*0.02+t*3)*h*0.22*Math.sin(x*0.004+t)+(playing?Math.sin(x*0.11+t*7)*h*0.05:0);x===0?ctx.moveTo(x,y):ctx.lineTo(x,y)}
+      for(let x=0;x<=w;x+=4){const y=playing?h/2+Math.sin(x*0.02+t*3)*h*0.22*Math.sin(x*0.004+t)+Math.sin(x*0.11+t*7)*h*0.05:h/2;x===0?ctx.moveTo(x,y):ctx.lineTo(x,y)}
       ctx.stroke();raf=requestAnimationFrame(draw)}
     draw();return()=>cancelAnimationFrame(raf)},[playing])
   return <canvas ref={ref} className="scope" aria-hidden="true"/>
 }
 
-function NoSignal({err,onNext,retries}){
+function NoSignal({err,onNext,onRetry,retries,canNext}){
   return <div className="nosignal" role="alert">
     <div className="smpte" aria-hidden="true">{['#c0c0c0','#c0c000','#00c0c0','#00c000','#c000c0','#c00000','#0000c0'].map(c=><i key={c} style={{background:c}}/>)}</div>
     <p className="ns-title">NO SIGNAL</p>
     <p className="ns-err">{err}</p>
     <p className="ns-code">ERR·STREAM · RETRY {pad(retries)}</p>
-    <button className="lime-btn" onClick={onNext}>NEXT CHANNEL →</button>
+    <div className="ns-btns"><button className="lime-btn" onClick={onRetry}>↻ RETRY</button>
+    <button className="lime-btn ghost" onClick={onNext} disabled={!canNext}>NEXT CHANNEL →</button></div>
   </div>
 }
 
@@ -100,6 +101,9 @@ export default function App(){
   const [now,setNow]=useState(null)
   const [playErr,setPlayErr]=useState('')
   const [retries,setRetries]=useState(0)
+  const [phase,setPhase]=useState('loading')
+  const [blocked,setBlocked]=useState(false)
+  const [reloadKey,setReloadKey]=useState(0)
   const [cinema,setCinema]=useState(false)
   const [drawer,setDrawer]=useState(false)
   const [scrolled,setScrolled]=useState(false)
@@ -110,7 +114,14 @@ export default function App(){
 
   useEffect(()=>{const f=()=>setScrolled(scrollY>80);addEventListener('scroll',f);return()=>removeEventListener('scroll',f)},[])
   useEffect(()=>localStorage.setItem('gw-favs',JSON.stringify(favs)),[favs])
-  useEffect(()=>{const f=e=>{if(e.key==='Escape')setDrawer(false)};addEventListener('keydown',f);return()=>removeEventListener('keydown',f)},[])
+  useEffect(()=>{const f=e=>{
+    const typing=/input|select|textarea/i.test(document.activeElement?.tagName||'')
+    if(e.key==='Escape'){if(cinema)setCinema(false);else if(drawer)setDrawer(false);else if(now){setNow(null)}return}
+    if(!now||typing||e.metaKey||e.ctrlKey||e.altKey)return
+    if(e.key==='f'||e.key==='F'){const v=videoRef.current;if(v?.requestFullscreen)v.requestFullscreen().catch(()=>{})}
+    if(e.key==='m'||e.key==='M'){const m=now.kind==='radio'?audioRef.current:videoRef.current;if(m)m.muted=!m.muted}
+  };addEventListener('keydown',f);return()=>removeEventListener('keydown',f)},[cinema,drawer,now])
+  useEffect(()=>{document.body.style.overflow=cinema?'hidden':'';return()=>{document.body.style.overflow=''}},[cinema])
   useEffect(()=>{const f=e=>{if(e.key==='/'&&!/input|select|textarea/i.test(document.activeElement.tagName)){e.preventDefault();searchRef.current?.focus()}};addEventListener('keydown',f);return()=>removeEventListener('keydown',f)},[])
 
   const load=useCallback(async()=>{
@@ -131,18 +142,21 @@ export default function App(){
   },[mode,country])
   useEffect(()=>{load()},[load])
 
-  useEffect(()=>{setPlayErr('')},[now])
+  useEffect(()=>{setPlayErr('');setRetries(0);setPhase('loading');setBlocked(false)},[now])
   useEffect(()=>{
-    if(!now||playErr)return
-    if(now.kind==='radio'){const a=audioRef.current;if(a){a.src=now.url;a.play().catch(()=>setPlayErr('This station refused to play. It may be offline or region-locked.'))}return}
+    if(!now)return
+    const tryPlay=m=>m.play().catch(e=>{if(e?.name==='NotAllowedError'){setBlocked(true);setPhase('paused')}else if(now.kind==='radio')setPlayErr('This station refused to play. It may be offline or region-locked.')})
+    const failSlow=()=>{setPhase('error');setPlayErr('This stream would not play. It may be offline, region-locked, or blocking browsers.')}
+    const slowTimer=setTimeout(()=>{const m=now.kind==='radio'?audioRef.current:videoRef.current;if(m&&m.readyState<3)failSlow()},20000)
+    if(now.kind==='radio'){const a=audioRef.current;if(a){a.src=now.url;tryPlay(a)}return()=>clearTimeout(slowTimer)}
     const v=videoRef.current;if(!v)return
     let hls
-    const fail=()=>setPlayErr('This stream would not play. It may be offline, region-locked, or blocking browsers.')
-    if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=now.url;v.play().catch(fail)}
-    else if(Hls.isSupported()){hls=new Hls();hls.loadSource(now.url);hls.attachMedia(v);hls.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{}));hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)fail()})}
+    const fail=()=>{setPhase('error');setPlayErr('This stream would not play. It may be offline, region-locked, or blocking browsers.')}
+    if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=now.url;tryPlay(v)}
+    else if(Hls.isSupported()){hls=new Hls({manifestLoadingMaxRetry:2,manifestLoadingRetryDelay:500,levelLoadingMaxRetry:2,fragLoadingMaxRetry:2});hls.loadSource(now.url);hls.attachMedia(v);hls.on(Hls.Events.MANIFEST_PARSED,()=>tryPlay(v));hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)fail()})}
     else fail()
-    return()=>{hls&&hls.destroy()}
-  },[now,playErr])
+    return()=>{clearTimeout(slowTimer);hls&&hls.destroy()}
+  },[now,reloadKey])
 
   const catCounts=useMemo(()=>{const m={};for(const x of items)for(const c of x.cats||[])if(CATS.includes(c))m[c]=(m[c]||0)+1;return m},[items])
   const qTrim=q.trim().toLowerCase()
@@ -151,12 +165,15 @@ export default function App(){
     if(!showFavs&&mode==='tv'&&cat)base=base.filter(x=>(x.cats||[]).includes(cat))
     return qTrim?base.filter(x=>x.name.toLowerCase().includes(qTrim)):base
   },[items,qTrim,favs,showFavs,mode,cat])
-  const next=()=>{const i=filtered.findIndex(x=>x.id===now?.id);if(filtered[i+1]){setRetries(r=>r+1);setNow(filtered[i+1])}}
+  const play=(x,i)=>setNow({...x,chNo:i+1})
+  const nowInList=filtered.some(x=>x.id===now?.id)
+  const canNext=filtered.length>0&&(!nowInList||filtered.length>1)
+  const next=()=>{if(!canNext)return;const i=filtered.findIndex(x=>x.id===now?.id);const j=i<0?0:(i+1)%filtered.length;play(filtered[j],j)}
+  const retry=()=>{setRetries(r=>r+1);setPlayErr('');setPhase('loading');setBlocked(false);setReloadKey(k=>k+1)}
   const toggleFav=x=>setFavs(f=>f.some(y=>y.id===x.id)?f.filter(y=>y.id!==x.id):[...f,x])
   const countryRow=COUNTRIES.find(c=>c[0]===country)
   const countryName=countryRow?.[1], hue=countryRow?.[2]??80
   const countryIdx=COUNTRIES.findIndex(c=>c[0]===country)
-  const nowIdx=filtered.findIndex(x=>x.id===now?.id)
 
   return <div>
     <nav className={'notch'+(scrolled?' slim':'')}>
@@ -201,7 +218,7 @@ export default function App(){
       {!loading&&filtered.length===0&&!loadErr&&<p className="status">Nothing here yet. Try another country{qTrim?' or clear the search':''}. {qTrim&&<button className="lime-btn" onClick={()=>setQ('')}>CLEAR SEARCH</button>}</p>}
       <div className="grid">
         {filtered.slice(0,limit).map((x,i)=>
-          <article key={x.id} className={'card'+(now?.id===x.id?' playing':'')+(i===0?' lead':'')} style={{animationDelay:Math.min(i,8)*70+'ms'}} onClick={()=>setNow(x)}>
+          <article key={x.id} className={'card'+(now?.id===x.id?' playing':'')+(i===0?' lead':'')} style={{animationDelay:Math.min(i,8)*70+'ms'}} onClick={()=>play(x,i)}>
             <span className="ch-no">CH {pad(i+1,3)} · {(x.country||(showFavs?'fav':country)).toUpperCase()}</span>
             <Logo key={x.id} src={x.logo} name={x.name}/>
             <div className="card-body"><h3>{x.name}</h3>{x.sub&&<p>{x.sub}</p>}</div>
@@ -213,18 +230,24 @@ export default function App(){
       </>}
     </main>
 
+    {now&&cinema&&<div className="cinema-backdrop" onClick={()=>setCinema(false)} aria-hidden="true"/>}
     {now&&<section className={'player'+(cinema?' cinema':'')} style={{'--halo':`hsla(${hue},85%,55%,.22)`}} aria-label="Player">
       <div className="player-head">
-        <span className="tally"/><span className="ch-no">{(now.country||country).toUpperCase()} · CH {pad(nowIdx+1,3)}</span>
-        <strong>{now.name}</strong>
-        <button onClick={next}>NEXT CH →</button>
-        <button onClick={()=>toggleFav(now)}>{favs.some(f=>f.id===now.id)?'♥':'♡'}</button>
+        <span className={'tally '+phase} title={phase}/><span className="ch-no">{(now.country||country).toUpperCase()} · CH {pad(now.chNo||1,3)}</span>
+        <strong title={now.name}>{now.name}</strong>
+        <button onClick={next} disabled={!canNext} aria-label="Next channel">NEXT →</button>
+        <button onClick={()=>toggleFav(now)} aria-label={favs.some(f=>f.id===now.id)?'Remove favorite':'Save favorite'}>{favs.some(f=>f.id===now.id)?'♥':'♡'}</button>
         <button onClick={()=>setCinema(!cinema)} aria-label="Toggle cinema">{cinema?'⤡':'⤢'}</button>
         <button onClick={()=>{setNow(null);setCinema(false)}} aria-label="Close player">✕</button>
       </div>
-      {playErr?<NoSignal err={playErr} onNext={next} retries={retries}/>
-        :now.kind==='tv'?<video ref={videoRef} controls autoPlay playsInline/>
-        :<><Oscilloscope playing={!playErr}/><audio ref={audioRef} controls autoPlay/></>}
+      {playErr?<NoSignal err={playErr} onNext={next} onRetry={retry} retries={retries} canNext={canNext}/>
+        :<div className="media-wrap">
+          {now.kind==='tv'
+            ?<video ref={videoRef} controls autoPlay playsInline onLoadStart={()=>setPhase('loading')} onWaiting={()=>setPhase('loading')} onPlaying={()=>{setPhase('playing');setBlocked(false)}} onPause={()=>setPhase(p=>p==='error'||p==='loading'?p:'paused')}/>
+            :<><Oscilloscope playing={phase==='playing'}/><audio ref={audioRef} controls autoPlay onLoadStart={()=>setPhase('loading')} onWaiting={()=>setPhase('loading')} onPlaying={()=>{setPhase('playing');setBlocked(false)}} onPause={()=>setPhase(p=>p==='error'||p==='loading'?p:'paused')}/></>}
+          {phase==='loading'&&<div className="tuning" role="status"><span className="spinner" aria-hidden="true"/>TUNING…</div>}
+          {blocked&&<button className="big-play" aria-label="Play" onClick={()=>{const m=now.kind==='radio'?audioRef.current:videoRef.current;m?.play().catch(()=>{})}}>▶</button>}
+        </div>}
     </section>}
 
     <div className="bottom-dock">
