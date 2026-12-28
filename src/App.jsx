@@ -10,7 +10,7 @@ const pad=(n,w=2)=>String(n).padStart(w,'0')
 function parseM3u(text){
   const out=[];let meta=null
   for(const line of text.split('\n')){
-    if(line.startsWith('#EXTINF')){let q=false,idx=-1;for(let i=0;i<line.length;i++){if(line[i]==='"')q=!q;else if(line[i]===','&&!q){idx=i;break}}const name=(idx>=0?line.slice(idx+1):'').trim();const logo=(line.match(/tvg-logo="([^"]*)"/)||[])[1]||'';meta=name?{name,logo}:null}
+    if(line.startsWith('#EXTINF')){let q=false,idx=-1;for(let i=0;i<line.length;i++){if(line[i]==='"')q=!q;else if(line[i]===','&&!q){idx=i;break}}const name=(idx>=0?line.slice(idx+1):'').trim();const logo=(line.match(/tvg-logo="([^"]*)"/)||[])[1]||'';const cats=((line.match(/group-title="([^"]*)"/)||[])[1]||'').split(';').map(x=>x.trim().toLowerCase()).filter(Boolean);meta=name?{name,logo,cats}:null}
     else if(line.startsWith('https://')&&meta){out.push({...meta,url:line.trim()});meta=null}
     else if(line.startsWith('http://')){meta=null}
   }
@@ -118,18 +118,17 @@ export default function App(){
     setLoading(true);setLoadErr('');setLimit(60)
     try{
       if(mode==='tv'){
-        const url=cat?`https://iptv-org.github.io/iptv/categories/${cat}.m3u`:`https://iptv-org.github.io/iptv/countries/${country}.m3u`
-        const r=await fetch(url);if(!r.ok)throw new Error('Playlist request failed ('+r.status+')')
-        setItems(parseM3u(await r.text()).map((x,i)=>({...x,id:'tv-'+x.url,kind:'tv'})))
+        const r=await fetch(`https://iptv-org.github.io/iptv/countries/${country}.m3u`);if(!r.ok)throw new Error('Playlist request failed ('+r.status+')')
+        setItems(parseM3u(await r.text()).map(x=>({...x,id:'tv-'+x.url,kind:'tv',country})))
       }else{
         const r=await fetch(`https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/${country.toUpperCase()}?hidebroken=true&order=votes&reverse=true&limit=200`)
         if(!r.ok)throw new Error('Radio directory request failed ('+r.status+')')
         const d=await r.json()
-        setItems(d.filter(s=>s.url_resolved?.startsWith('https://')).map(s=>({id:'ra-'+s.stationuuid,name:s.name.trim(),logo:s.favicon,url:s.url_resolved,kind:'radio',sub:[s.tags?.split(',')[0],s.bitrate?s.bitrate+' kbps':''].filter(Boolean).join(' · ')})))
+        setItems(d.filter(s=>s.url_resolved?.startsWith('https://')).map(s=>({id:'ra-'+s.stationuuid,name:s.name.trim(),logo:s.favicon,url:s.url_resolved,kind:'radio',country,sub:[s.tags?.split(',')[0],s.bitrate?s.bitrate+' kbps':''].filter(Boolean).join(' · ')})))
       }
     }catch(e){setLoadErr(e.message+'. Check your connection and try again.');setItems([])}
     setLoading(false)
-  },[mode,country,cat])
+  },[mode,country])
   useEffect(()=>{load()},[load])
 
   useEffect(()=>{setPlayErr('')},[now])
@@ -145,10 +144,13 @@ export default function App(){
     return()=>{hls&&hls.destroy()}
   },[now,playErr])
 
+  const catCounts=useMemo(()=>{const m={};for(const x of items)for(const c of x.cats||[])if(CATS.includes(c))m[c]=(m[c]||0)+1;return m},[items])
+  const qTrim=q.trim().toLowerCase()
   const filtered=useMemo(()=>{
-    const base=showFavs?favs:items
-    return q?base.filter(x=>x.name.toLowerCase().includes(q.toLowerCase())):base
-  },[items,q,favs,showFavs])
+    let base=showFavs?favs:items
+    if(!showFavs&&mode==='tv'&&cat)base=base.filter(x=>(x.cats||[]).includes(cat))
+    return qTrim?base.filter(x=>x.name.toLowerCase().includes(qTrim)):base
+  },[items,qTrim,favs,showFavs,mode,cat])
   const next=()=>{const i=filtered.findIndex(x=>x.id===now?.id);if(filtered[i+1]){setRetries(r=>r+1);setNow(filtered[i+1])}}
   const toggleFav=x=>setFavs(f=>f.some(y=>y.id===x.id)?f.filter(y=>y.id!==x.id):[...f,x])
   const countryRow=COUNTRIES.find(c=>c[0]===country)
@@ -189,18 +191,18 @@ export default function App(){
         <p>Webcams are on the way. We are curating public city, beach and nature cameras whose owners allow embedding — until that list is verified, we would rather show a test card than fake a live feed.</p>
         <div className="chips center">{CAM_CATS.map(c=><span key={c} className="chip static">{c}</span>)}</div>
       </div>:<>
-      <div className="folder-tab"><span>[{pad(countryIdx+1)}] {showFavs?'FAVORITES':(cat||countryName).toUpperCase()} — {filtered.length}</span><span className="spine">LIVE · {country.toUpperCase()}</span></div>
-      {mode==='tv'&&<div className="chips cats">
-        <button className={'chip'+(!cat?' on':'')} onClick={()=>setCat('')}>All</button>
-        {CATS.map(c=><button key={c} className={'chip'+(cat===c?' on':'')} onClick={()=>setCat(c)}>{c}</button>)}
+      <div className="folder-tab"><span>{showFavs?`[♥] FAVORITES — ${filtered.length}`:`[${pad(countryIdx+1)}] ${countryName.toUpperCase()}${cat?' · '+cat.toUpperCase():''} — ${filtered.length}`}</span><span className="spine">{showFavs?'SAVED · LOCAL':'LIVE · '+country.toUpperCase()}</span></div>
+      {mode==='tv'&&!showFavs&&<div className="chips cats">
+        <button className={'chip'+(!cat?' on':'')} onClick={()=>{setCat('');setLimit(60)}}>All · {items.length}</button>
+        {CATS.filter(c=>catCounts[c]>0).map(c=><button key={c} className={'chip'+(cat===c?' on':'')} onClick={()=>{setCat(c);setLimit(60)}}>{c} · {catCounts[c]}</button>)}
       </div>}
       {loading&&<div className="grid" aria-label="Loading">{Array.from({length:8}).map((_,i)=><div key={i} className="card skeleton" style={{animationDelay:i*70+'ms'}}><span className="sk-bar w40"/><span className="sk-bar w80"/></div>)}</div>}
       {loadErr&&<p className="err">{loadErr} <button className="lime-btn" onClick={load}>RETRY</button></p>}
-      {!loading&&filtered.length===0&&!loadErr&&<p className="status">Nothing here yet. Try another country{q?' or clear the search':''}. {q&&<button className="lime-btn" onClick={()=>setQ('')}>CLEAR SEARCH</button>}</p>}
+      {!loading&&filtered.length===0&&!loadErr&&<p className="status">Nothing here yet. Try another country{qTrim?' or clear the search':''}. {qTrim&&<button className="lime-btn" onClick={()=>setQ('')}>CLEAR SEARCH</button>}</p>}
       <div className="grid">
         {filtered.slice(0,limit).map((x,i)=>
           <article key={x.id} className={'card'+(now?.id===x.id?' playing':'')+(i===0?' lead':'')} style={{animationDelay:Math.min(i,8)*70+'ms'}} onClick={()=>setNow(x)}>
-            <span className="ch-no">CH {pad(i+1,3)} · {country.toUpperCase()}</span>
+            <span className="ch-no">CH {pad(i+1,3)} · {(x.country||(showFavs?'fav':country)).toUpperCase()}</span>
             <Logo key={x.id} src={x.logo} name={x.name}/>
             <div className="card-body"><h3>{x.name}</h3>{x.sub&&<p>{x.sub}</p>}</div>
             {favs.some(f=>f.id===x.id)&&<span className="sticker">FAV</span>}
@@ -213,7 +215,7 @@ export default function App(){
 
     {now&&<section className={'player'+(cinema?' cinema':'')} style={{'--halo':`hsla(${hue},85%,55%,.22)`}} aria-label="Player">
       <div className="player-head">
-        <span className="tally"/><span className="ch-no">{country.toUpperCase()} · CH {pad(nowIdx+1,3)}</span>
+        <span className="tally"/><span className="ch-no">{(now.country||country).toUpperCase()} · CH {pad(nowIdx+1,3)}</span>
         <strong>{now.name}</strong>
         <button onClick={next}>NEXT CH →</button>
         <button onClick={()=>toggleFav(now)}>{favs.some(f=>f.id===now.id)?'♥':'♡'}</button>
@@ -234,7 +236,7 @@ export default function App(){
     </div>
     {drawer&&<div className="drawer" role="listbox" aria-label="Countries">
       {COUNTRIES.map(([c,n],i)=><button key={c} role="option" aria-selected={c===country} className={c===country?'on':''} style={{animationDelay:Math.min(i,8)*40+'ms'}}
-        onClick={()=>{setCountry(c);setCat('');setDrawer(false);document.getElementById('channels')?.scrollIntoView({behavior:'smooth'})}}>
+        onClick={()=>{setCountry(c);setCat('');setQ('');setDrawer(false);document.getElementById('channels')?.scrollIntoView({behavior:'smooth'})}}>
         <span className="ch-no">{pad(i+1)}</span>{n}<span className="ch-no">{c.toUpperCase()}</span></button>)}
     </div>}
 
