@@ -10,11 +10,18 @@ const pad=(n,w=2)=>String(n).padStart(w,'0')
 function parseM3u(text){
   const out=[];let meta=null
   for(const line of text.split('\n')){
-    if(line.startsWith('#EXTINF')){const name=line.split(',').slice(1).join(',').trim();const logo=(line.match(/tvg-logo="([^"]*)"/)||[])[1]||'';meta={name,logo}}
+    if(line.startsWith('#EXTINF')){let q=false,idx=-1;for(let i=0;i<line.length;i++){if(line[i]==='"')q=!q;else if(line[i]===','&&!q){idx=i;break}}const name=(idx>=0?line.slice(idx+1):'').trim();const logo=(line.match(/tvg-logo="([^"]*)"/)||[])[1]||'';meta=name?{name,logo}:null}
     else if(line.startsWith('https://')&&meta){out.push({...meta,url:line.trim()});meta=null}
     else if(line.startsWith('http://')){meta=null}
   }
   return out
+}
+
+function Logo({src,name}){
+  const [bad,setBad]=useState(false)
+  if(!src||bad)return <span className="initial">{name.slice(0,2).toUpperCase()}</span>
+  const check=()=>{const probe=new Image();probe.crossOrigin='anonymous';probe.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=16;const x=c.getContext('2d');x.drawImage(probe,0,0,16,16);const d=x.getImageData(0,0,16,16).data;let visible=0;for(let i=0;i<d.length;i+=4){if(d[i+3]>30&&!(d[i]>240&&d[i+1]>240&&d[i+2]>240))visible++}if(!visible)setBad(true)}catch(_){}};probe.src=src}
+  return <span className="logo-box"><span className="initial">{name.slice(0,2).toUpperCase()}</span><img src={src} alt="" loading="lazy" onLoad={check} onError={()=>setBad(true)}/></span>
 }
 
 function Globe({hue}){
@@ -103,6 +110,7 @@ export default function App(){
 
   useEffect(()=>{const f=()=>setScrolled(scrollY>80);addEventListener('scroll',f);return()=>removeEventListener('scroll',f)},[])
   useEffect(()=>localStorage.setItem('gw-favs',JSON.stringify(favs)),[favs])
+  useEffect(()=>{const f=e=>{if(e.key==='Escape')setDrawer(false)};addEventListener('keydown',f);return()=>removeEventListener('keydown',f)},[])
   useEffect(()=>{const f=e=>{if(e.key==='/'&&!/input|select|textarea/i.test(document.activeElement.tagName)){e.preventDefault();searchRef.current?.focus()}};addEventListener('keydown',f);return()=>removeEventListener('keydown',f)},[])
 
   const load=useCallback(async()=>{
@@ -168,7 +176,7 @@ export default function App(){
       <p className="caption"><em>On air from {countryName} — spin the globe, pick a country, press play.</em></p>
       <div className="telemetry">
         <Odometer value={24} label="COUNTRIES"/>
-        <Odometer value={mode==='webcam'?0:filtered.length} label={mode==='tv'?'CHANNELS LIVE':mode==='radio'?'STATIONS LIVE':'FEEDS TUNED'}/>
+        <Odometer value={mode==='webcam'?0:filtered.length} label={mode==='tv'?'CHANNELS':mode==='radio'?'STATIONS':'FEEDS TUNED'}/>
         <Odometer value={favs.length} label="SAVED"/>
       </div>
     </header>
@@ -188,12 +196,12 @@ export default function App(){
       </div>}
       {loading&&<div className="grid" aria-label="Loading">{Array.from({length:8}).map((_,i)=><div key={i} className="card skeleton" style={{animationDelay:i*70+'ms'}}><span className="sk-bar w40"/><span className="sk-bar w80"/></div>)}</div>}
       {loadErr&&<p className="err">{loadErr} <button className="lime-btn" onClick={load}>RETRY</button></p>}
-      {!loading&&filtered.length===0&&!loadErr&&<p className="status">Nothing here yet. Try another country or clear the search.</p>}
+      {!loading&&filtered.length===0&&!loadErr&&<p className="status">Nothing here yet. Try another country{q?' or clear the search':''}. {q&&<button className="lime-btn" onClick={()=>setQ('')}>CLEAR SEARCH</button>}</p>}
       <div className="grid">
         {filtered.slice(0,limit).map((x,i)=>
           <article key={x.id} className={'card'+(now?.id===x.id?' playing':'')+(i===0?' lead':'')} style={{animationDelay:Math.min(i,8)*70+'ms'}} onClick={()=>setNow(x)}>
             <span className="ch-no">CH {pad(i+1,3)} · {country.toUpperCase()}</span>
-            {x.logo?<img src={x.logo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>:<span className="initial">{x.name.slice(0,2).toUpperCase()}</span>}
+            <Logo key={x.id} src={x.logo} name={x.name}/>
             <div className="card-body"><h3>{x.name}</h3>{x.sub&&<p>{x.sub}</p>}</div>
             {favs.some(f=>f.id===x.id)&&<span className="sticker">FAV</span>}
             <button className="star" aria-label="Save favorite" onClick={e=>{e.stopPropagation();toggleFav(x)}}>{favs.some(f=>f.id===x.id)?'♥':'♡'}</button>
@@ -220,7 +228,8 @@ export default function App(){
     <div className="bottom-dock">
       <button className="dock-country" onClick={()=>setDrawer(!drawer)} aria-expanded={drawer}>[{pad(countryIdx+1)}] {countryName} ▾</button>
       <label className="dock-search"><span>/</span>
-        <input ref={searchRef} value={q} onChange={e=>setQ(e.target.value)} placeholder={`Search ${mode==='tv'?'channels':'stations'}…`} aria-label="Search"/>
+        <input ref={searchRef} value={q} onChange={e=>setQ(e.target.value)} disabled={mode==='webcam'} placeholder={mode==='webcam'?'Cams coming soon':`Search ${mode==='tv'?'channels':'stations'}…`} aria-label="Search"/>
+        {q&&mode!=='webcam'&&<button className="dock-clear" onClick={()=>setQ('')} aria-label="Clear search">✕</button>}
       </label>
     </div>
     {drawer&&<div className="drawer" role="listbox" aria-label="Countries">
