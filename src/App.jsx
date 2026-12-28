@@ -1,9 +1,11 @@
 import {useEffect,useRef,useState,useMemo,useCallback} from 'react'
 import Hls from 'hls.js'
 
-const COUNTRIES=[['in','India'],['us','United States'],['gb','United Kingdom'],['ae','UAE'],['pk','Pakistan'],['bd','Bangladesh'],['np','Nepal'],['lk','Sri Lanka'],['au','Australia'],['ca','Canada'],['de','Germany'],['fr','France'],['es','Spain'],['it','Italy'],['jp','Japan'],['kr','South Korea'],['br','Brazil'],['mx','Mexico'],['za','South Africa'],['ng','Nigeria'],['tr','Türkiye'],['id','Indonesia'],['my','Malaysia'],['sg','Singapore']]
+const COUNTRIES=[['in','India',28],['us','United States',220],['gb','United Kingdom',230],['ae','UAE',150],['pk','Pakistan',140],['bd','Bangladesh',160],['np','Nepal',350],['lk','Sri Lanka',45],['au','Australia',200],['ca','Canada',355],['de','Germany',45],['fr','France',225],['es','Spain',40],['it','Italy',140],['jp','Japan',350],['kr','South Korea',215],['br','Brazil',130],['mx','Mexico',145],['za','South Africa',120],['ng','Nigeria',135],['tr','Türkiye',355],['id','Indonesia',0],['my','Malaysia',210],['sg','Singapore',0]]
 const CATS=['news','sports','music','movies','kids','documentary','entertainment','business','travel','cooking']
 const CAM_CATS=['Cities','Beaches','Mountains','Airports','Nature','Landmarks','Traffic','Space']
+const MODES=[['tv','TV'],['radio','Radio'],['webcam','Cams']]
+const pad=(n,w=2)=>String(n).padStart(w,'0')
 
 function parseM3u(text){
   const out=[];let meta=null
@@ -14,35 +16,69 @@ function parseM3u(text){
   return out
 }
 
-function Globe({onPick}){
-  const ref=useRef();const rot=useRef(0.6);const drag=useRef(null)
+function Globe({hue}){
+  const ref=useRef();const rot=useRef(0.6);const vel=useRef(0);const drag=useRef(null)
   useEffect(()=>{
     const cv=ref.current,ctx=cv.getContext('2d');let raf
     const pts=[]
     for(let lat=-75;lat<=75;lat+=4)for(let lon=-180;lon<180;lon+=4){
-      // crude land mask via noise bands - dotted sphere look
       const n=Math.sin(lat*0.11)+Math.cos(lon*0.07)+Math.sin((lat+lon)*0.05)
       if(n>-0.4)pts.push([lat*Math.PI/180,lon*Math.PI/180])
     }
     const draw=()=>{
       const w=cv.width=cv.offsetWidth*2,h=cv.height=cv.offsetHeight*2,R=Math.min(w,h)*0.42,cx=w/2,cy=h/2
       ctx.clearRect(0,0,w,h)
-      ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.strokeStyle='rgba(190,242,100,.25)';ctx.lineWidth=2;ctx.stroke()
-      if(!drag.current)rot.current+=0.0016
+      ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.strokeStyle='rgba(242,242,235,.18)';ctx.lineWidth=2;ctx.stroke()
+      if(!drag.current){rot.current+=0.0016+vel.current;vel.current*=0.95}
       for(const[la,lo]of pts){
         const x=Math.cos(la)*Math.sin(lo+rot.current),y=Math.sin(la),z=Math.cos(la)*Math.cos(lo+rot.current)
         if(z<0)continue
-        ctx.fillStyle=`rgba(190,242,100,${0.25+z*0.75})`
+        ctx.fillStyle=z>0.92?'#c6ff2e':`rgba(242,242,235,${0.2+z*0.8})`
         ctx.beginPath();ctx.arc(cx+x*R,cy-y*R,2.4+z*2.2,0,7);ctx.fill()
       }
       raf=requestAnimationFrame(draw)
     }
     draw();return()=>cancelAnimationFrame(raf)
   },[])
-  return <canvas ref={ref} className="globe" aria-label="Interactive globe, drag to rotate"
-    onPointerDown={e=>{drag.current=e.clientX;e.target.setPointerCapture(e.pointerId)}}
-    onPointerMove={e=>{if(drag.current!=null){rot.current+=(e.clientX-drag.current)*0.005;drag.current=e.clientX}}}
-    onPointerUp={()=>drag.current=null}/>
+  return <div className="globe-wrap" style={{'--halo':`hsla(${hue},85%,55%,.16)`}}>
+    <canvas ref={ref} className="globe" aria-label="Interactive globe, drag to rotate"
+      onPointerDown={e=>{drag.current=e.clientX;vel.current=0;e.target.setPointerCapture(e.pointerId)}}
+      onPointerMove={e=>{if(drag.current!=null){const d=(e.clientX-drag.current)*0.005;rot.current+=d;vel.current=d;drag.current=e.clientX}}}
+      onPointerUp={()=>drag.current=null}/>
+  </div>
+}
+
+function Odometer({value,label}){
+  const [shown,setShown]=useState(0)
+  useEffect(()=>{const t0=performance.now();let raf
+    const tick=t=>{const p=Math.min(1,(t-t0)/400);setShown(Math.round(value*(1-Math.pow(1-p,3))));if(p<1)raf=requestAnimationFrame(tick)}
+    raf=requestAnimationFrame(tick);return()=>cancelAnimationFrame(raf)},[value])
+  return <div className="odo"><span className="odo-num">{pad(shown,shown>99?3:2)}</span><span className="odo-label">{label}</span></div>
+}
+
+function Oscilloscope({playing}){
+  const ref=useRef()
+  useEffect(()=>{
+    const cv=ref.current,ctx=cv.getContext('2d');let raf,t=0
+    const draw=()=>{t+=playing?0.06:0.008
+      const w=cv.width=cv.offsetWidth*2,h=cv.height=cv.offsetHeight*2
+      ctx.clearRect(0,0,w,h);ctx.strokeStyle='rgba(198,255,46,.25)';ctx.lineWidth=1
+      for(let x=0;x<w;x+=w/12){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}
+      ctx.beginPath();ctx.strokeStyle='#c6ff2e';ctx.lineWidth=3
+      for(let x=0;x<=w;x+=4){const y=h/2+Math.sin(x*0.02+t*3)*h*0.22*Math.sin(x*0.004+t)+(playing?Math.sin(x*0.11+t*7)*h*0.05:0);x===0?ctx.moveTo(x,y):ctx.lineTo(x,y)}
+      ctx.stroke();raf=requestAnimationFrame(draw)}
+    draw();return()=>cancelAnimationFrame(raf)},[playing])
+  return <canvas ref={ref} className="scope" aria-hidden="true"/>
+}
+
+function NoSignal({err,onNext,retries}){
+  return <div className="nosignal" role="alert">
+    <div className="smpte" aria-hidden="true">{['#c0c0c0','#c0c000','#00c0c0','#00c000','#c000c0','#c00000','#0000c0'].map(c=><i key={c} style={{background:c}}/>)}</div>
+    <p className="ns-title">NO SIGNAL</p>
+    <p className="ns-err">{err}</p>
+    <p className="ns-code">ERR·STREAM · RETRY {pad(retries)}</p>
+    <button className="lime-btn" onClick={onNext}>NEXT CHANNEL →</button>
+  </div>
 }
 
 export default function App(){
@@ -55,15 +91,18 @@ export default function App(){
   const [q,setQ]=useState('')
   const [now,setNow]=useState(null)
   const [playErr,setPlayErr]=useState('')
+  const [retries,setRetries]=useState(0)
+  const [cinema,setCinema]=useState(false)
+  const [drawer,setDrawer]=useState(false)
   const [scrolled,setScrolled]=useState(false)
-  const [section,setSection]=useState('Explore')
   const [favs,setFavs]=useState(()=>JSON.parse(localStorage.getItem('gw-favs')||'[]'))
   const [showFavs,setShowFavs]=useState(false)
   const [limit,setLimit]=useState(60)
-  const videoRef=useRef();const audioRef=useRef()
+  const videoRef=useRef();const audioRef=useRef();const searchRef=useRef()
 
-  useEffect(()=>{const f=()=>{setScrolled(scrollY>80);setSection(scrollY>innerHeight*1.4?'FAQ':scrollY>innerHeight*0.55?'Channels':'Explore')};addEventListener('scroll',f);return()=>removeEventListener('scroll',f)},[])
+  useEffect(()=>{const f=()=>setScrolled(scrollY>80);addEventListener('scroll',f);return()=>removeEventListener('scroll',f)},[])
   useEffect(()=>localStorage.setItem('gw-favs',JSON.stringify(favs)),[favs])
+  useEffect(()=>{const f=e=>{if(e.key==='/'&&!/input|select|textarea/i.test(document.activeElement.tagName)){e.preventDefault();searchRef.current?.focus()}};addEventListener('keydown',f);return()=>removeEventListener('keydown',f)},[])
 
   const load=useCallback(async()=>{
     if(mode==='webcam'){setItems([]);return}
@@ -101,88 +140,110 @@ export default function App(){
     const base=showFavs?favs:items
     return q?base.filter(x=>x.name.toLowerCase().includes(q.toLowerCase())):base
   },[items,q,favs,showFavs])
-  const next=()=>{const i=filtered.findIndex(x=>x.id===now?.id);if(filtered[i+1])setNow(filtered[i+1])}
+  const next=()=>{const i=filtered.findIndex(x=>x.id===now?.id);if(filtered[i+1]){setRetries(r=>r+1);setNow(filtered[i+1])}}
   const toggleFav=x=>setFavs(f=>f.some(y=>y.id===x.id)?f.filter(y=>y.id!==x.id):[...f,x])
-  const countryName=COUNTRIES.find(c=>c[0]===country)?.[1]
+  const countryRow=COUNTRIES.find(c=>c[0]===country)
+  const countryName=countryRow?.[1], hue=countryRow?.[2]??80
+  const countryIdx=COUNTRIES.findIndex(c=>c[0]===country)
+  const nowIdx=filtered.findIndex(x=>x.id===now?.id)
 
   return <div>
-    <nav className={'notch'+(scrolled?' wide':'')}>
-      <a className="brand" href="#top">◉ GlobeWave</a>
-      {scrolled&&<span className="crumb">{section} · {mode==='tv'?'Live TV':mode==='radio'?'Radio':'Webcams'}{mode!=='webcam'?' · '+countryName:''}</span>}
-      <button className="favbtn" onClick={()=>{setShowFavs(!showFavs);document.getElementById('channels')?.scrollIntoView({behavior:'smooth'})}}>★ {favs.length}</button>
+    <nav className={'notch'+(scrolled?' slim':'')}>
+      <a className="brand" href="#top">GW<span className="live-dot"/></a>
+      <div className="mode-pill" role="tablist" aria-label="Mode">
+        <i className="mode-chip" style={{transform:`translateX(${MODES.findIndex(m=>m[0]===mode)*100}%)`}}/>
+        {MODES.map(([m,l])=><button key={m} role="tab" aria-selected={mode===m} className={mode===m?'on':''} onClick={()=>{setMode(m);setShowFavs(false)}}>{l}</button>)}
+      </div>
+      <button className="favbtn" onClick={()=>{setShowFavs(!showFavs);document.getElementById('channels')?.scrollIntoView({behavior:'smooth'})}}>♥ {favs.length}</button>
     </nav>
 
     <header className="hero" id="top">
-      <div className="hero-text">
-        <p className="kicker">FREE · NO ACCOUNT · NO SIGNUP</p>
-        <h1>The whole<br/>world,<br/><em>live.</em></h1>
-        <p className="lede">Spin the globe, pick a country, and watch live TV or listen to radio from there — straight in your browser.</p>
-        <div className="modes" role="tablist">
-          {[['tv','📺 Live TV'],['radio','📻 Radio'],['webcam','📷 Webcams']].map(([m,l])=>
-            <button key={m} className={mode===m?'on':''} onClick={()=>{setMode(m);setShowFavs(false)}}>{l}</button>)}
-        </div>
+      <p className="kicker">FREE · NO ACCOUNT · NO SIGNUP</p>
+      <div className="hero-stage">
+        <h1 className="word word-l">GLOBE</h1>
+        <Globe hue={hue}/>
+        <h1 className="word word-r">WAVE</h1>
       </div>
-      <Globe/>
+      <p className="caption"><em>On air from {countryName} — spin the globe, pick a country, press play.</em></p>
+      <div className="telemetry">
+        <Odometer value={24} label="COUNTRIES"/>
+        <Odometer value={mode==='webcam'?0:filtered.length} label={mode==='tv'?'CHANNELS LIVE':mode==='radio'?'STATIONS LIVE':'FEEDS TUNED'}/>
+        <Odometer value={favs.length} label="SAVED"/>
+      </div>
     </header>
+    <div className="checker" aria-hidden="true"/>
 
     <main id="channels" className="panel">
-      {mode==='webcam'?<div className="empty">
-        <h2>Webcams are on the way</h2>
-        <p>We are curating public city, beach and nature cameras whose owners allow embedding. Until that list is verified, we would rather show nothing than fake a live feed.</p>
-        <div className="chips">{CAM_CATS.map(c=><span key={c} className="chip static">{c}</span>)}</div>
+      {mode==='webcam'?<div className="cam-card">
+        <div className="smpte big" aria-hidden="true">{['#c0c0c0','#c0c000','#00c0c0','#00c000','#c000c0','#c00000','#0000c0'].map(c=><i key={c} style={{background:c}}/>)}</div>
+        <p className="ns-title">0 FEEDS TUNED</p>
+        <p>Webcams are on the way. We are curating public city, beach and nature cameras whose owners allow embedding — until that list is verified, we would rather show a test card than fake a live feed.</p>
+        <div className="chips center">{CAM_CATS.map(c=><span key={c} className="chip static">{c}</span>)}</div>
       </div>:<>
-      <div className="toolbar">
-        <select value={country} onChange={e=>{setCountry(e.target.value);setCat('')}} aria-label="Country">
-          {COUNTRIES.map(([c,n])=><option key={c} value={c}>{n}</option>)}
-        </select>
-        {mode==='tv'&&<div className="chips">
-          <button className={'chip'+(!cat?' on':'')} onClick={()=>setCat('')}>All</button>
-          {CATS.map(c=><button key={c} className={'chip'+(cat===c?' on':'')} onClick={()=>setCat(c)}>{c}</button>)}
-        </div>}
-        <input value={q} onChange={e=>setQ(e.target.value)} placeholder={`Search ${mode==='tv'?'channels':'stations'}…`} aria-label="Search"/>
-      </div>
-
-      {now&&<section className="player">
-        <div className="player-head"><strong>{now.name}</strong><span>{now.kind==='tv'?'Live TV':'Radio'} · {countryName}</span>
-          <button onClick={next}>Next ⏭</button>
-          <button onClick={()=>toggleFav(now)}>{favs.some(f=>f.id===now.id)?'★ Saved':'☆ Save'}</button>
-          <button onClick={()=>setNow(null)}>✕</button></div>
-        {now.kind==='tv'
-          ?<video ref={videoRef} controls autoPlay playsInline/>
-          :<audio ref={audioRef} controls autoPlay/>}
-        {playErr&&<p className="err">{playErr} <button onClick={next}>Try next channel</button></p>}
-      </section>}
-
-      {loading&&<p className="status">Loading {mode==='tv'?'channels':'stations'}…</p>}
-      {loadErr&&<p className="err">{loadErr} <button onClick={load}>Retry</button></p>}
-      {!loading&&!loadErr&&<p className="status">{showFavs?'Your favorites':filtered.length+' '+(mode==='tv'?'channels':'stations')+(cat?' in '+cat:' from '+countryName)}</p>}
+      <div className="folder-tab"><span>[{pad(countryIdx+1)}] {showFavs?'FAVORITES':(cat||countryName).toUpperCase()} — {filtered.length}</span><span className="spine">LIVE · {country.toUpperCase()}</span></div>
+      {mode==='tv'&&<div className="chips cats">
+        <button className={'chip'+(!cat?' on':'')} onClick={()=>setCat('')}>All</button>
+        {CATS.map(c=><button key={c} className={'chip'+(cat===c?' on':'')} onClick={()=>setCat(c)}>{c}</button>)}
+      </div>}
+      {loading&&<div className="grid" aria-label="Loading">{Array.from({length:8}).map((_,i)=><div key={i} className="card skeleton" style={{animationDelay:i*70+'ms'}}><span className="sk-bar w40"/><span className="sk-bar w80"/></div>)}</div>}
+      {loadErr&&<p className="err">{loadErr} <button className="lime-btn" onClick={load}>RETRY</button></p>}
       {!loading&&filtered.length===0&&!loadErr&&<p className="status">Nothing here yet. Try another country or clear the search.</p>}
-
       <div className="grid">
         {filtered.slice(0,limit).map((x,i)=>
-          <article key={x.id} className={'card'+(now?.id===x.id?' playing':'')} style={{animationDelay:(i%12)*30+'ms'}} onClick={()=>setNow(x)}>
+          <article key={x.id} className={'card'+(now?.id===x.id?' playing':'')+(i===0?' lead':'')} style={{animationDelay:Math.min(i,8)*70+'ms'}} onClick={()=>setNow(x)}>
+            <span className="ch-no">CH {pad(i+1,3)} · {country.toUpperCase()}</span>
             {x.logo?<img src={x.logo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>:<span className="initial">{x.name.slice(0,2).toUpperCase()}</span>}
-            <div><h3>{x.name}</h3>{x.sub&&<p>{x.sub}</p>}</div>
-            <button className="star" aria-label="Save favorite" onClick={e=>{e.stopPropagation();toggleFav(x)}}>{favs.some(f=>f.id===x.id)?'★':'☆'}</button>
+            <div className="card-body"><h3>{x.name}</h3>{x.sub&&<p>{x.sub}</p>}</div>
+            {favs.some(f=>f.id===x.id)&&<span className="sticker">FAV</span>}
+            <button className="star" aria-label="Save favorite" onClick={e=>{e.stopPropagation();toggleFav(x)}}>{favs.some(f=>f.id===x.id)?'♥':'♡'}</button>
           </article>)}
       </div>
-      {filtered.length>limit&&<button className="more" onClick={()=>setLimit(limit+60)}>Show more ({filtered.length-limit} left)</button>}
+      {filtered.length>limit&&<button className="more" onClick={()=>setLimit(limit+60)}>SHOW MORE ({filtered.length-limit} LEFT)</button>}
       </>}
     </main>
 
+    {now&&<section className={'player'+(cinema?' cinema':'')} style={{'--halo':`hsla(${hue},85%,55%,.22)`}} aria-label="Player">
+      <div className="player-head">
+        <span className="tally"/><span className="ch-no">{country.toUpperCase()} · CH {pad(nowIdx+1,3)}</span>
+        <strong>{now.name}</strong>
+        <button onClick={next}>NEXT CH →</button>
+        <button onClick={()=>toggleFav(now)}>{favs.some(f=>f.id===now.id)?'♥':'♡'}</button>
+        <button onClick={()=>setCinema(!cinema)} aria-label="Toggle cinema">{cinema?'⤡':'⤢'}</button>
+        <button onClick={()=>{setNow(null);setCinema(false)}} aria-label="Close player">✕</button>
+      </div>
+      {playErr?<NoSignal err={playErr} onNext={next} retries={retries}/>
+        :now.kind==='tv'?<video ref={videoRef} controls autoPlay playsInline/>
+        :<><Oscilloscope playing={!playErr}/><audio ref={audioRef} controls autoPlay/></>}
+    </section>}
+
+    <div className="bottom-dock">
+      <button className="dock-country" onClick={()=>setDrawer(!drawer)} aria-expanded={drawer}>[{pad(countryIdx+1)}] {countryName} ▾</button>
+      <label className="dock-search"><span>/</span>
+        <input ref={searchRef} value={q} onChange={e=>setQ(e.target.value)} placeholder={`Search ${mode==='tv'?'channels':'stations'}…`} aria-label="Search"/>
+      </label>
+    </div>
+    {drawer&&<div className="drawer" role="listbox" aria-label="Countries">
+      {COUNTRIES.map(([c,n],i)=><button key={c} role="option" aria-selected={c===country} className={c===country?'on':''} style={{animationDelay:Math.min(i,8)*40+'ms'}}
+        onClick={()=>{setCountry(c);setCat('');setDrawer(false);document.getElementById('channels')?.scrollIntoView({behavior:'smooth'})}}>
+        <span className="ch-no">{pad(i+1)}</span>{n}<span className="ch-no">{c.toUpperCase()}</span></button>)}
+    </div>}
+
     <section className="faq" id="faq">
-      <h2>Questions</h2>
+      <h2>QUESTIONS</h2>
       {[['What is GlobeWave?','A free explorer for live TV and radio from around the world. Pick a country or category, press play. No account and no signup.'],
         ['Is it really free?','Yes. There is no subscription. Streams come from publicly available sources on the open internet.'],
         ['Does GlobeWave host the streams?','No. Your browser connects directly to the broadcaster or station. GlobeWave only helps you find them, using public directories like IPTV-org and Radio Browser.'],
-        ['Why does a channel not play?','Live streams go offline, move, or restrict by region. When that happens we say so on screen and offer the next channel instead of spinning forever.'],
+        ['Why does a channel not play?','Live streams go offline, move, or restrict by region. When that happens we show a No Signal card and offer the next channel instead of spinning forever.'],
         ['Where are my favorites stored?','Only in your own browser, on this device. Nothing is uploaded.']]
-        .map(([q,a])=><details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+        .map(([qq,a],i)=><details key={qq}><summary><span className="ch-no">{pad(i+1)}</span>{qq}</summary><p>{a}</p></details>)}
     </section>
 
     <footer>
-      <p><strong>GlobeWave</strong> — built by Kumar Akash. Channel data: IPTV-org community playlists. Radio data: Radio Browser.</p>
-      <p>All streams belong to their respective owners. GlobeWave does not host or restream media. Rights holder? Contact the site owner for removal of a listing.</p>
+      <div className="foot-word" aria-hidden="true">GLOBEWAVE</div>
+      <div className="foot-bar">
+        <p><strong>GlobeWave</strong> — built by Kumar Akash. Channel data: IPTV-org. Radio data: Radio Browser.</p>
+        <p>All streams belong to their respective owners. GlobeWave does not host or restream media. Rights holder? Contact the site owner for removal of a listing.</p>
+      </div>
     </footer>
   </div>
 }
