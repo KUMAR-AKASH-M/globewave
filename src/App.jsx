@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,useMemo,useCallback} from 'react'
 import Hls from 'hls.js'
-import {CAMS,CAMS_CHECKED} from './cams.js'
+import {CAMS,HLS_CAMS,CAMS_CHECKED} from './cams.js'
 
 const COUNTRIES=[['in','India',28],['us','United States',220],['gb','United Kingdom',230],['ae','UAE',150],['pk','Pakistan',140],['bd','Bangladesh',160],['np','Nepal',350],['lk','Sri Lanka',45],['au','Australia',200],['ca','Canada',355],['de','Germany',45],['fr','France',225],['es','Spain',40],['it','Italy',140],['jp','Japan',350],['kr','South Korea',215],['br','Brazil',130],['mx','Mexico',145],['za','South Africa',120],['ng','Nigeria',135],['tr','Türkiye',355],['id','Indonesia',0],['my','Malaysia',210],['sg','Singapore',0]]
 const CATS=['news','sports','music','movies','kids','documentary','entertainment','business','travel','cooking']
@@ -135,15 +135,16 @@ export default function App(){
     const typing=/input|select|textarea/i.test(document.activeElement?.tagName||'')
     if(e.key==='Escape'){if(cinema)setCinema(false);else if(drawer)setDrawer(false);else if(now){setNow(null)}return}
     if(!now||typing||e.metaKey||e.ctrlKey||e.altKey)return
-    if(e.key==='f'||e.key==='F'){const v=now.kind==='webcam'?playerSecRef.current:videoRef.current;if(v?.requestFullscreen)v.requestFullscreen().catch(()=>{})}
-    if(e.key==='m'||e.key==='M'){if(now.kind==='webcam'){const y=ytRef.current;if(y)y.isMuted()?y.unMute():y.mute()}else{const m=now.kind==='radio'?audioRef.current:videoRef.current;if(m)m.muted=!m.muted}}
+    if(e.key==='f'||e.key==='F'){const v=now.yt?playerSecRef.current:videoRef.current;if(v?.requestFullscreen)v.requestFullscreen().catch(()=>{})}
+    if(e.key==='m'||e.key==='M'){if(now.yt){const y=ytRef.current;if(y)y.isMuted()?y.unMute():y.mute()}else{const m=now.kind==='radio'?audioRef.current:videoRef.current;if(m)m.muted=!m.muted}}
   };addEventListener('keydown',f);return()=>removeEventListener('keydown',f)},[cinema,drawer,now])
   useEffect(()=>{document.body.style.overflow=cinema?'hidden':'';return()=>{document.body.style.overflow=''}},[cinema])
   useEffect(()=>{const f=e=>{if(e.key==='/'&&!/input|select|textarea/i.test(document.activeElement.tagName)){e.preventDefault();searchRef.current?.focus()}};addEventListener('keydown',f);return()=>removeEventListener('keydown',f)},[])
 
   const load=useCallback(async()=>{
     const seq=++loadSeq.current
-    if(mode==='webcam'){setLoadErr('');setLimit(60);setLoading(false);setItems((CAMS[country]||[]).map(([yt,name,cat,ch])=>({id:'cam-'+yt,yt,name,kind:'webcam',country,cats:[cat.toLowerCase()],logo:`https://i.ytimg.com/vi/${yt}/hqdefault.jpg`,sub:`${cat} · ${ch}`})));return}
+    if(mode==='webcam'){setLoadErr('');setLimit(60);setLoading(false);setItems([...(CAMS[country]||[]).map(([yt,name,cat,ch])=>({id:'cam-'+yt,yt,name,kind:'webcam',country,cats:[cat.toLowerCase()],logo:`https://i.ytimg.com/vi/${yt}/hqdefault.jpg`,sub:`${cat} · ${ch}`})),
+      ...(HLS_CAMS[country]||[]).map(([url,name,cat,op])=>({id:'cam-hls-'+url,url,name,kind:'webcam',country,cats:[cat.toLowerCase()],logo:'',sub:`${cat} · ${op} · HLS`}))]);return}
     setLoading(true);setLoadErr('');setLimit(60)
     try{
       if(mode==='tv'){
@@ -165,8 +166,8 @@ export default function App(){
     if(!now)return
     const tryPlay=m=>m.play().catch(e=>{if(e?.name==='NotAllowedError'){setBlocked(true);setPhase('paused')}else if(now.kind==='radio')setPlayErr('This station refused to play. It may be offline or region-locked.')})
     const failSlow=()=>{setPhase('error');setPlayErr('This stream would not play. It may be offline, region-locked, or blocking browsers.')}
-    const slowTimer=setTimeout(()=>{if(now.kind==='webcam')return;const m=now.kind==='radio'?audioRef.current:videoRef.current;if(m&&m.readyState<3)failSlow()},20000)
-    if(now.kind==='webcam')return()=>clearTimeout(slowTimer)
+    const slowTimer=setTimeout(()=>{if(now.yt)return;const m=now.kind==='radio'?audioRef.current:videoRef.current;if(m&&m.readyState<3)failSlow()},20000)
+    if(now.yt)return()=>clearTimeout(slowTimer)
     if(now.kind==='radio'){const a=audioRef.current;if(a){a.src=now.url;tryPlay(a)}return()=>clearTimeout(slowTimer)}
     const v=videoRef.current;if(!v)return
     let hls
@@ -225,7 +226,7 @@ export default function App(){
       {mode==='webcam'&&!showFavs&&items.length===0?<div className="cam-card">
         <div className="smpte big" aria-hidden="true">{['#c0c0c0','#c0c000','#00c0c0','#00c000','#c000c0','#c00000','#0000c0'].map(c=><i key={c} style={{background:c}}/>)}</div>
         <p className="ns-title">0 CAMS IN {countryName.toUpperCase()}</p>
-        <p>No verified embeddable public camera found for {countryName} yet (checked {CAMS_CHECKED}). We would rather show a test card than fake a feed — pick another country from the dock below, India and 18 more have live cams.</p>
+        <p>No verified embeddable public camera found for {countryName} yet (checked {CAMS_CHECKED}). We would rather show a test card than fake a feed — pick another country from the dock below, {new Set([...Object.keys(CAMS),...Object.keys(HLS_CAMS)]).size} countries have live cams.</p>
       </div>:<>
       <div className="folder-tab"><span>{showFavs?`[♥] FAVORITES — ${filtered.length}`:`[${pad(countryIdx+1)}] ${countryName.toUpperCase()}${cat?' · '+cat.toUpperCase():''} — ${filtered.length}`}</span><span className="spine">{showFavs?'SAVED · LOCAL':'LIVE · '+country.toUpperCase()}</span></div>
       {mode!=='radio'&&!showFavs&&items.length>0&&<div className="chips cats">
@@ -261,13 +262,13 @@ export default function App(){
       </div>
       {playErr?<NoSignal err={playErr} onNext={next} onRetry={retry} retries={retries} canNext={canNext}/>
         :<div className="media-wrap">
-          {now.kind==='webcam'
+          {now.yt
             ?<CamPlayer key={now.id+reloadKey} yt={now.yt} playerRef={ytRef} onPhase={ph=>{setPhase(ph);if(ph==='playing')setBlocked(false)}} onError={()=>{setPhase('error');setPlayErr('This camera would not play. The owner may have ended the stream or disabled embedding.')}}/>
-            :now.kind==='tv'
+            :now.kind!=='radio'
             ?<video ref={videoRef} controls autoPlay playsInline onLoadStart={()=>setPhase('loading')} onWaiting={()=>setPhase('loading')} onPlaying={()=>{setPhase('playing');setBlocked(false)}} onPause={()=>setPhase(p=>p==='error'||p==='loading'?p:'paused')}/>
             :<><Oscilloscope playing={phase==='playing'}/><audio ref={audioRef} controls autoPlay onLoadStart={()=>setPhase('loading')} onWaiting={()=>setPhase('loading')} onPlaying={()=>{setPhase('playing');setBlocked(false)}} onPause={()=>setPhase(p=>p==='error'||p==='loading'?p:'paused')}/></>}
           {phase==='loading'&&<div className="tuning" role="status"><span className="spinner" aria-hidden="true"/>TUNING…</div>}
-          {blocked&&<button className="big-play" aria-label="Play" onClick={()=>{if(now.kind==='webcam')ytRef.current?.playVideo();else{const m=now.kind==='radio'?audioRef.current:videoRef.current;m?.play().catch(()=>{})}}}>▶</button>}
+          {blocked&&<button className="big-play" aria-label="Play" onClick={()=>{if(now.yt)ytRef.current?.playVideo();else{const m=now.kind==='radio'?audioRef.current:videoRef.current;m?.play().catch(()=>{})}}}>▶</button>}
         </div>}
     </section>}
 
@@ -288,7 +289,7 @@ export default function App(){
       <h2>QUESTIONS</h2>
       {[['What is GlobeWave?','A free explorer for live TV, radio and public webcams from around the world. Pick a country or category, press play. No account and no signup.'],
         ['Is it really free?','Yes. There is no subscription. Streams come from publicly available sources on the open internet.'],
-        ['Does GlobeWave host the streams?','No. Your browser connects directly to the broadcaster or station. GlobeWave only helps you find them, using public directories like IPTV-org and Radio Browser. Webcams are curated public cameras embedded through the YouTube player, verified live and embeddable on '+CAMS_CHECKED+'.'],
+        ['Does GlobeWave host the streams?','No. Your browser connects directly to the broadcaster or station. GlobeWave only helps you find them, using public directories like IPTV-org and Radio Browser. Webcams are curated public cameras — some embedded through the YouTube player, some direct HLS from the operator — verified live on '+CAMS_CHECKED+'.'],
         ['Why does a channel not play?','Live streams go offline, move, or restrict by region. When that happens we show a No Signal card and offer the next channel instead of spinning forever.'],
         ['Where are my favorites stored?','Only in your own browser, on this device. Nothing is uploaded.']]
         .map(([qq,a],i)=><details key={qq}><summary><span className="ch-no">{pad(i+1)}</span>{qq}</summary><p>{a}</p></details>)}
@@ -297,7 +298,7 @@ export default function App(){
     <footer>
       <div className="foot-word" aria-hidden="true">GLOBEWAVE</div>
       <div className="foot-bar">
-        <p><strong>GlobeWave</strong> — built by Kumar Akash. Channel data: IPTV-org. Radio data: Radio Browser. Cams: owners' YouTube live streams.</p>
+        <p><strong>GlobeWave</strong> — built by Kumar Akash. Channel data: IPTV-org. Radio data: Radio Browser. Cams: owners' YouTube live streams + direct HLS operator streams.</p>
         <p>All streams belong to their respective owners. GlobeWave does not host or restream media. Rights holder? Contact the site owner for removal of a listing.</p>
       </div>
     </footer>
