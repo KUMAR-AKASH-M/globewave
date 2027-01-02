@@ -1,15 +1,19 @@
 // Curated public webcams, embedded via YouTube's player (owner keeps control;
 // if an owner disables embedding or ends the stream, the player shows No Signal).
-// Every YouTube cam below was verified live + embeddable on 2026-12-28 (yt-dlp
-// live_status=is_live, playable_in_embed=true). Plus 15 direct HLS cams at the
-// bottom, verified 2026-12-29. Total 53 cams, 19 of 24 countries.
+// YouTube cams verified live + embeddable 2026-12-28 (yt-dlp
+// live_status=is_live, playable_in_embed=true); health-checked 2027-01-02 —
+// Golden Temple stream went private, replaced with Mahakaleshwar, Ujjain
+// (divyadarshan, same stream ID live since 2026-06-13, re-verified
+// is_live + playable_in_embed + oEmbed 200 on 2027-01-02). Plus 15 direct
+// HLS cams at the bottom, verified 2026-12-29. Total 55 cams (40 YouTube +
+// 15 HLS), 19 of 24 countries.
 // Re-hunted ae, pk, bd, lk, ng on YouTube 2026-12-29: only loops, news,
 // radar graphics and offline/ephemeral cams — no verified cam, so those show
 // an honest empty state instead of a fake feed.
 // Fields: [youtubeId, name, category, channel]
-export const CAMS_CHECKED='2026-12-29'
+export const CAMS_CHECKED='2027-01-02'
 export const CAMS={
-in:[['uD6sCbJ2ryE','Golden Temple, Amritsar','Landmarks','Vedshakti Bhakti Dhara'],['LBGssUnJy58','Kashi Vishwanath, Varanasi','Landmarks','Ram Bhakti Original'],['vcQZbuKIWU8','Jagannath Temple, Puri','Landmarks','Jay Jagannath TV Hindi'],['QMRfgmBBi_A','Shirdi Sai Baba Temple','Landmarks','Saileela TV']],
+in:[['-BdYhAVkykw','Mahakaleshwar Temple, Ujjain','Landmarks','divyadarshan'],['LBGssUnJy58','Kashi Vishwanath, Varanasi','Landmarks','Ram Bhakti Original'],['vcQZbuKIWU8','Jagannath Temple, Puri','Landmarks','Jay Jagannath TV Hindi'],['QMRfgmBBi_A','Shirdi Sai Baba Temple','Landmarks','Saileela TV']],
 us:[['ZxCeWQ3Lcig','Times Square, New York','Cities','EarthCam'],['n4I0d44oBEs','LAX Airport, Los Angeles','Airports','AirlineVideosLive+'],['i_zHnBgVPeQ','Las Vegas Strip','Cities','LV Strip Cam']],
 gb:[['zMCea32gpmg','Abbey Road Crossing, London','Landmarks','EarthCam'],['P-NlDyi02LM','London Bridge & Thames','Cities','Beach Life Cams'],['JBfaZmbobr8','Notting Hill Gate, London','Cities','Notting Hill Gate Cam']],
 np:[['qpI4A3nlfhQ','Mount Everest & Himalayas','Mountains','afarTV'],['PVvIVCkmQDY','Kathmandu','Cities','ZAZA Magazine']],
